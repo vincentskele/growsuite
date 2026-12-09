@@ -10,7 +10,7 @@ export async function middleware(request: NextRequest) {
   if (path === "/login" || path === "/api/auth/login") return NextResponse.next();
   if (await validSession(request.cookies.get(SESSION_COOKIE)?.value, secret)) return NextResponse.next();
   if (path.startsWith("/api/")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return new NextResponse(null, { status: 307, headers: { Location: "/login" } });
+  return NextResponse.redirect(new URL("/login", process.env.GROWSUITE_PUBLIC_ORIGIN || request.url));
 }
 
 export const config = { matcher: ["/((?!_next/static).*)"] };
