@@ -36,7 +36,8 @@ function urlFor(view: View, id?: string) {
   const query = new URLSearchParams();
   if (view !== "overview") query.set("view", view);
   if (id) query.set("id", id);
-  return query.size ? "/?" + query.toString() : "/";
+  const base = process.env.NEXT_PUBLIC_GROWSUITE_BASE_PATH || "/";
+  return query.size ? `${base}?` + query.toString() : base;
 }
 
 function PhotosDialog({ data, photos, start, compare, ageFrom, onEdit, close }: { data: WorkspaceData; photos: Photo[]; start: number; compare: boolean; ageFrom?: string; onEdit: (id: string) => void; close: () => void }) {
@@ -193,7 +194,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
     <div className="app-shell" data-theme={data.workspace.theme}>
       {sidebar && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebar(false)} />}
       <aside className={`sidebar ${sidebar ? "sidebar-open" : ""}`}>
-        <a className="brand" href="/" onClick={event => { event.preventDefault(); go("overview"); }}>
+        <a className="brand" href={urlFor("overview")} onClick={event => { event.preventDefault(); go("overview"); }}>
           <span className="brand-icon"><Sprout size={23} strokeWidth={1.8} /></span><span><strong>GrowSuite</strong><small>CULTIVATION WORKSPACE</small></span>
         </a>
         <button className="mobile-close icon-action" aria-label="Close navigation" onClick={() => setSidebar(false)}><X size={21} /></button>

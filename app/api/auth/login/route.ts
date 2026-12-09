@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
   if (expected.length !== 32 || !timingSafeEqual(actual, expected)) return new NextResponse(null, { status: 303, headers: { Location: "/login?error=1" } });
 
   const session = await createSession(secret);
-  const response = new NextResponse(null, { status: 303, headers: { Location: "/" } });
+  const response = new NextResponse(null, { status: 303, headers: { Location: process.env.GROWSUITE_WORKSPACE_PATH || "/" } });
   response.cookies.set(SESSION_COOKIE, session.value, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: session.maxAge });
   return response;
 }
