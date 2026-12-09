@@ -12,13 +12,13 @@ export async function POST(request: NextRequest) {
 
   const form = await request.formData();
   const password = form.get("password");
-  if (typeof password !== "string" || password.length > 1024) return NextResponse.redirect(new URL("/login?error=1", request.url), 303);
+  if (typeof password !== "string" || password.length > 1024) return new NextResponse(null, { status: 303, headers: { Location: "/login?error=1" } });
   const actual = scryptSync(password, salt, 32);
   const expected = Buffer.from(hash, "hex");
-  if (expected.length !== 32 || !timingSafeEqual(actual, expected)) return NextResponse.redirect(new URL("/login?error=1", request.url), 303);
+  if (expected.length !== 32 || !timingSafeEqual(actual, expected)) return new NextResponse(null, { status: 303, headers: { Location: "/login?error=1" } });
 
   const session = await createSession(secret);
-  const response = NextResponse.redirect(new URL("/", request.url), 303);
+  const response = new NextResponse(null, { status: 303, headers: { Location: "/" } });
   response.cookies.set(SESSION_COOKIE, session.value, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: session.maxAge });
   return response;
 }
