@@ -54,6 +54,14 @@ export function strainName(data: WorkspaceData, id?: string | null) {
   return data.strains.find(strain => strain.id === id)?.name || "Unknown strain";
 }
 
+export function projectPhotos(data: WorkspaceData, projectId: string) {
+  const project = data.projects.find(row => row.id === projectId);
+  const batchIds = new Set(data.batches.filter(row => row.projectId === projectId).map(row => row.id));
+  return data.photos.filter(photo => photo.projectId === projectId ||
+    (project?.strainId && photo.strainId === project.strainId) ||
+    (photo.batchId && batchIds.has(photo.batchId)));
+}
+
 export function nodeRecord(data: WorkspaceData, id?: string) {
   const node = data.nodes.find(row => row.id === id);
   if (node?.plantId) {

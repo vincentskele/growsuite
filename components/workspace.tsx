@@ -79,7 +79,7 @@ function PhotosDialog({ data, photos, start, compare, ageFrom, onEdit, close }: 
   </Dialog>;
 }
 
-export function Workspace({ initial, initialRoute, initialDate }: { initial: WorkspaceData; initialRoute: Route; initialDate: string }) {
+export function Workspace({ initial, initialRoute, initialDate, readOnly = false }: { initial: WorkspaceData; initialRoute: Route; initialDate: string; readOnly?: boolean }) {
   const [data, setData] = useState(initial);
   const [route, setRoute] = useState<Route>(initialRoute);
   const [form, setForm] = useState<WorkspaceForm | null>(null);
@@ -138,9 +138,10 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
     setSearch(false);
     setNotifications(false);
   };
-  const open = (next: WorkspaceForm) => { setForm(next); setFormVersion(value => value + 1); };
+  const open = (next: WorkspaceForm) => { if (readOnly) return; setForm(next); setFormVersion(value => value + 1); };
   const showPhotos = (photos: Photo[], start = 0, compare = false, ageFrom?: string) => { if (photos.length) setViewer({ photos, start, compare, ageFrom }); };
   async function mutate(action: string, values: Record<string, unknown> | FormData) {
+    if (readOnly) throw new Error("This login is view only.");
     const multipart = values instanceof FormData;
     const response = await fetch("/api/workspace", { method: "POST", headers: multipart ? undefined : { "Content-Type": "application/json" }, body: multipart ? values : JSON.stringify({ action, input: values }) });
     const result = await response.json();
@@ -177,7 +178,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
   ].filter(row => (row.title + " " + row.detail).toLowerCase().includes(matches)).slice(0, 12);
 
   return <WorkspaceContext.Provider value={{ data, today, route, go, open, mutate, showPhotos }}>
-    <div className="app-shell" data-theme={data.workspace.theme}>
+    <div className="app-shell" data-theme={data.workspace.theme} data-read-only={readOnly || undefined}>
       {sidebar && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebar(false)} />}
       <aside id="workspace-navigation" className={`sidebar ${sidebar ? "sidebar-open" : ""}`}>
         <a className="brand" href={urlFor("overview")} onClick={event => { event.preventDefault(); go("overview"); }}>
@@ -191,7 +192,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
             return <a key={view} href={urlFor(view)} aria-current={active ? "page" : undefined} className={active ? "nav-link active" : "nav-link"} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); go(view); } }}><Icon size={19} strokeWidth={1.7} /><span>{label}</span></a>;
           })}
         </div>)}</nav>
-        <div className="sidebar-foot"><span className="local-icon"><LockKeyhole size={15} /></span><div><strong>Local workspace</strong><small>Self-hosted storage</small></div></div>
+        <div className="sidebar-foot"><span className="local-icon"><LockKeyhole size={15} /></span><div><strong>{readOnly ? "View only" : "Local workspace"}</strong><small>{readOnly ? "Changes are disabled" : "Self-hosted storage"}</small></div></div>
       </aside>
       <div className="main-shell">
         <header className="topbar">
@@ -203,7 +204,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
             <button className="workspace-avatar" aria-label="Workspace settings" onClick={() => go("settings")}><Leaf size={17} /></button>
           </div>
         </header>
-        <main className="main-content" id="main-content"><Page key={route.view} strainsOnly={route.view === "strains"} /></main>
+        <main className="main-content" id="main-content">{readOnly && <div className="view-only-notice" role="status">View only · Changes are disabled for this login.</div>}<Page key={route.view} strainsOnly={route.view === "strains"} /></main>
       </div>
       {form && <RecordForm key={formVersion} form={form} close={() => setForm(null)} />}
       {viewer && <PhotosDialog data={data} {...viewer} close={() => setViewer(null)} onEdit={id => { setViewer(null); open({ kind: "photo", id }); }} />}

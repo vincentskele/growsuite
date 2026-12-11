@@ -131,7 +131,7 @@ export function RecordForm({ form, close }: { form: WorkspaceForm; close: () => 
       ...(!id ? [F("files", "Photographs", { type: "file", wide: true })] : []),
     ],
     project: [
-      F("name", "Project name", { required: true }), F("generation", "Generation"), F("motherId", "Maternal plant", { choices: plantOptions }), F("motherProjectId", "Or maternal breeding project", { choices: projectOptions }), F("motherName", "Or historical maternal plant name"), F("fatherId", "Paternal plant", { choices: plantOptions }), F("fatherProjectId", "Or paternal breeding project", { choices: projectOptions }), F("fatherName", "Or historical paternal plant name"),
+      F("name", "Project name", { required: true }), F("strainId", "Associated strain", { choices: strainOptions, hint: "Strain photographs also appear in this project's gallery." }), F("generation", "Generation"), F("motherId", "Maternal plant", { choices: plantOptions }), F("motherProjectId", "Or maternal breeding project", { choices: projectOptions }), F("motherName", "Or historical maternal plant name"), F("fatherId", "Paternal plant", { choices: plantOptions }), F("fatherProjectId", "Or paternal breeding project", { choices: projectOptions }), F("fatherName", "Or historical paternal plant name"),
       F("status", "Status", { choices: choices(["Planned", "In progress", "Completed", "On hold", "Archived"]) }),
       ...dates([["started", "Start date"], ["crossed", "Cross date"], ["completed", "Completion date"]]),
       notes("description", "Project description"), notes("notes", "Observations"),

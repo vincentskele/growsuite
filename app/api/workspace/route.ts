@@ -1,15 +1,21 @@
 import { Prisma } from "@prisma/client";
 import { createCsv, exportWorkspace, loadWorkspace } from "@/lib/workspace";
 import { mutate, preparePhotos, uploadPhotos } from "@/lib/actions";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, sessionRole } from "@/lib/auth-session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const secret = process.env.GROWSUITE_AUTH_SECRET;
+  const cookieStore = await cookies();
+  const readOnly = process.env.GROWSUITE_AUTH_ENABLED === "true" && !!secret &&
+    await sessionRole(cookieStore.get(SESSION_COOKIE)?.value, secret, process.env.GROWSUITE_VIEWER_PASSWORD_HASH) === "viewer";
   const params = new URL(request.url).searchParams;
   const format = params.get("format");
-  if (!format) return Response.json(await loadWorkspace());
+  if (!format) return Response.json(await loadWorkspace(readOnly));
   if (!["backup", "csv", "json"].includes(format)) return Response.json({ error: "Unknown export format." }, { status: 400 });
-  const data = await exportWorkspace(format === "backup");
+  const data = await exportWorkspace(format === "backup", readOnly);
   const csv = format === "csv";
   const filename = format === "backup" ? "growsuite-backup.json" : `growsuite-records.${format}`;
   return new Response(csv ? createCsv(data.tables, params.get("table")) : JSON.stringify(data, null, 2), {
@@ -18,6 +24,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (process.env.GROWSUITE_AUTH_ENABLED === "true") {
+    const secret = process.env.GROWSUITE_AUTH_SECRET;
+    if (!secret) return Response.json({ error: "Authentication is unavailable" }, { status: 503 });
+    const cookieStore = await cookies();
+    const role = await sessionRole(cookieStore.get(SESSION_COOKIE)?.value, secret, process.env.GROWSUITE_VIEWER_PASSWORD_HASH);
+    if (role !== "owner") return Response.json({ error: role === "viewer" ? "This login is view only." : "Unauthorized" }, { status: role === "viewer" ? 403 : 401 });
+  }
   // Prevent a browser on another origin from submitting changes to a local instance.
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");

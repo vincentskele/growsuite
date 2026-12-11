@@ -2,13 +2,13 @@
 import { Archive, ArrowLeft, ArrowUpRight, Camera, Copy, Dna, Droplets, FlaskConical, LayoutGrid, List, MapPin, Pencil, Plus, Search, Sprout, Trash2, Wheat } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
-import { categories, countedSeeds, dateLabel, daysBetween, harvestWindow, parentStrainsForStrain, plantStage, stages } from "@/lib/domain";
+import { categories, countedSeeds, dateLabel, daysBetween, harvestWindow, parentStrainsForStrain, plantStage, stages, strainHarvestCycle } from "@/lib/domain";
 import { breederImageFor } from "@/lib/breeder-images";
 import { Dialog } from "./forms";
 import { nextPlantCode, nextPlantName } from "@/lib/plant-naming";
 import { BreederReferencePhoto, Empty, Facts, PageTitle, SectionTitle, Stage, Tags } from "./common";
 import { JournalRows } from "./overview";
-import { nodeRecord, photoUrl, plantSpace, sortPlants, strainName, useWorkspace, type Photo, type View } from "./state";
+import { nodeRecord, photoUrl, plantSpace, projectPhotos, sortPlants, strainName, useWorkspace, type Photo, type View } from "./state";
 import { PlantCardGrid, PlantSortSelect } from "./plant-order";
 import { Button } from "./ui/button";
 
@@ -30,15 +30,18 @@ function textMatches(query: string, ...fields: (string | null | undefined)[]) {
   return fields.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 }
 
-export function Gallery({ target, ownerId, photos, ageFrom }: { target: string; ownerId: string; photos: Photo[]; ageFrom?: string }) {
+export function Gallery({ target, ownerId, photos, ageFrom, sourceLabel }: { target: string; ownerId: string; photos: Photo[]; ageFrom?: string; sourceLabel?: (photo: Photo) => string }) {
   const { open, showPhotos } = useWorkspace();
   return <section className="record-section"><SectionTitle actions={<div className="section-actions">
     {photos.length > 1 && <Button size="small" variant="secondary" onClick={() => showPhotos(photos, 0, true, ageFrom)}>Compare</Button>}
     <Button variant="secondary" size="small" onClick={() => open({ kind: "upload", defaults: { target, ownerId } })}><Camera size={15} /> Upload photos</Button>
   </div>}>Photographs</SectionTitle>
-    {photos.length ? <div className="gallery-grid">{photos.map((photo, index) => <button className="gallery-photo panel" key={photo.id} onClick={() => showPhotos(photos, index, false, ageFrom)}>
-      <img loading="lazy" src={photoUrl(photo)} alt={photo.caption || "Cultivation photograph"} /><span>{dateLabel(photo.date)}{ageFrom && daysBetween(ageFrom, photo.date) >= 0 ? ` · Day ${daysBetween(ageFrom, photo.date)}` : ""}{photo.caption && <small>{photo.caption}</small>}</span>
-    </button>)}</div> : <Empty text="No photographs on this record." />}
+    {photos.length ? <div className="gallery-grid">{photos.map((photo, index) => {
+      const source = sourceLabel?.(photo);
+      return <button className="gallery-photo panel" key={photo.id} onClick={() => showPhotos(photos, index, false, ageFrom)}>
+        <img loading="lazy" src={photoUrl(photo)} alt={photo.caption || "Cultivation photograph"} /><span>{source && <small>{source}</small>}{dateLabel(photo.date)}{ageFrom && daysBetween(ageFrom, photo.date) >= 0 ? ` · Day ${daysBetween(ageFrom, photo.date)}` : ""}{photo.caption && <small>{photo.caption}</small>}</span>
+      </button>;
+    })}</div> : <Empty text="No photographs on this record." />}
   </section>;
 }
 
@@ -134,9 +137,13 @@ export function Seeds() {
   const [layout, setLayout] = useState("grid");
   const batch = data.batches.find(row => row.id === route.id);
   if (batch) {
-    const name = strainName(data, batch.strainId);
+    const strain = data.strains.find(row => row.id === batch.strainId);
+    const name = strain?.name || "Unknown strain";
     const strainPhoto = data.photos.find(photo => photo.strainId === batch.strainId);
     const node = data.nodes.find(row => row.batchId === batch.id);
+    const source = strain?.description.match(/(?:^|\n)Source: (https?:\/\/\S+)/)?.[1];
+    const description = strain?.description.replace(/\nSource: .*$/s, "").trim();
+    const cycle = strain ? strainHarvestCycle(strain, parentStrainsForStrain(data, strain.id)) : null;
     return <><Back view="seeds">Seed vault</Back><PageTitle title={name} subtitle={`${batch.generation || "Seed batch"} · ${batch.id}`} actions={<>
       {editButton(() => open({ kind: "batch", id: batch.id }))}
       <Button onClick={() => open({ kind: "plant", defaults: { batchId: batch.id, strainId: batch.strainId, name, seedType: batch.seedType, lifecycle: batch.lifecycle, breeder: batch.breeder, deduct: batch.quantity > 0 } })}><Sprout size={17} /> Create plant</Button>
@@ -149,6 +156,9 @@ export function Seeds() {
         {data.transactions.filter(row => row.batchId === batch.id).map(row => <div className="simple-row" key={row.id}><Wheat size={17} /><span><strong>{row.type}</strong><small>{dateLabel(row.date)}{row.notes ? " · " + row.notes : ""}</small></span><strong className={row.delta > 0 ? "positive" : ""}>{row.delta > 0 ? "+" : ""}{row.delta}</strong></div>)}
         {!data.transactions.some(row => row.batchId === batch.id) && <Empty text="No inventory activity." />}
       </section></div>
+      {strain && <section className="panel record-panel record-section"><SectionTitle actions={<Button size="small" variant="secondary" onClick={() => go("strains", strain.id)}><Dna size={15} /> View strain</Button>}>Strain information</SectionTitle>
+        <Facts wide={["Description"]} values={[["Breeder", strain.breeder], ["Generation", strain.generation], ["Estimated harvest", cycle && `${cycle.min}–${cycle.max} days from sprout · ${cycle.source}`], ["Description", description || "No strain description recorded yet."], ["Source", source ? <a href={source} target="_blank" rel="noopener noreferrer">View source</a> : ""]]} />
+      </section>}
       <Gallery target="batch" ownerId={batch.id} photos={data.photos.filter(row => row.batchId === batch.id)} />
       <section className="record-section"><SectionTitle>Plants from this batch</SectionTitle><div className="panel list-panel">
         {data.plants.filter(row => row.batchId === batch.id).map(row => <button className="simple-row" key={row.id} onClick={() => go("plants", row.id)}><Sprout size={17} /><span><strong>{row.name}</strong><small>{row.code}</small></span><Stage stage={plantStage(row)} /></button>)}
@@ -171,7 +181,7 @@ export function Seeds() {
         const name = strainName(data, row.strainId);
         const breederImage = !photo && !strainPhoto && breederImageFor(name);
         return <button className="panel collection-card" key={row.id} onClick={() => go("seeds", row.id)}>
-          {photo ? <img className="collection-image" src={photoUrl(photo)} alt={photo.caption || `${name} seed batch photograph`} /> : strainPhoto ? <span className="collection-breeder-image"><img loading="lazy" src={photoUrl(strainPhoto)} alt="" /><small>Strain reference</small></span> : breederImage ? <span className="collection-breeder-image"><img loading="lazy" src={breederImage.path} alt="" /><small>Breeder site photo</small></span> : <span className="metric-icon metric-gold"><Wheat size={20} /></span>}
+          {photo?.caption.startsWith("Breeder reference photo") ? <span className="collection-breeder-image"><img loading="lazy" src={photoUrl(photo)} alt={photo.caption} /><small>Breeder site photo</small></span> : photo ? <img className="collection-image" src={photoUrl(photo)} alt={photo.caption || `${name} seed batch photograph`} /> : strainPhoto ? <span className="collection-breeder-image"><img loading="lazy" src={photoUrl(strainPhoto)} alt="" /><small>Strain reference</small></span> : breederImage ? <span className="collection-breeder-image"><img loading="lazy" src={breederImage.path} alt="" /><small>Breeder site photo</small></span> : <span className="metric-icon metric-gold"><Wheat size={20} /></span>}
           <span className="collection-up"><ArrowUpRight size={16} /></span><h3>{name}</h3><p>{row.breeder || row.source || "Seed batch"}</p>
           <div className="collection-footer"><span>{row.includeInCount ? row.generation || row.seedType : "Excluded from count"}</span><strong>{row.quantity} available</strong></div>
         </button>;
@@ -244,7 +254,7 @@ export function Projects() {
     const batchesNodes = batches.flatMap(batch => data.nodes.filter(node => node.batchId === batch.id));
     return <><Back view="projects">Breeding projects</Back><PageTitle title={project.name} subtitle={`${project.status}${project.generation ? " · " + project.generation : ""}`} actions={editButton(() => open({ kind: "project", id: project.id }))} />
       <div className="record-top"><section className="panel record-panel"><SectionTitle>Project details</SectionTitle>
-        <Facts values={[["Maternal plant", parent(project.motherId, project.motherProjectId, project.motherName)], ["Paternal plant", parent(project.fatherId, project.fatherProjectId, project.fatherName)], ["Generation", project.generation], ["Status", project.status]]} />
+        <Facts values={[["Associated strain", project.strainId && <button className="text-button" onClick={() => go("strains", project.strainId!)}>{strainName(data, project.strainId)}</button>], ["Maternal plant", parent(project.motherId, project.motherProjectId, project.motherName)], ["Paternal plant", parent(project.fatherId, project.fatherProjectId, project.fatherName)], ["Generation", project.generation], ["Status", project.status]]} />
         {project.description && <p className="record-notes">{project.description}</p>}{project.notes && <p className="record-notes">{project.notes}</p>}
         <div className="record-links">{data.projectNodes.filter(row => row.projectId === project.id).map(link => {
           const node = nodeRecord(data, link.nodeId);
@@ -260,7 +270,7 @@ export function Projects() {
       </section>
       <section className="record-section"><SectionTitle actions={<Button size="small" variant="secondary" onClick={() => open({ kind: "batch", defaults: { projectId: project.id, generation: project.generation } })}><Plus size={15} /> Add resulting batch</Button>}>Resulting seed batches</SectionTitle>
         <div className="panel list-panel">{batches.length ? batches.map(row => <button className="simple-row" key={row.id} onClick={() => go("seeds", row.id)}><Wheat size={17} /><span><strong>{strainName(data, row.strainId)}</strong><small>{row.generation} · {row.quantity} available</small></span><ArrowUpRight size={15} /></button>) : <Empty text="No resulting batches yet." />}</div>
-      </section><Gallery target="project" ownerId={project.id} photos={data.photos.filter(row => row.projectId === project.id)} />
+      </section><Gallery target="project" ownerId={project.id} photos={projectPhotos(data, project.id)} sourceLabel={photo => photo.projectId ? "Project photo" : photo.strainId ? `${strainName(data, photo.strainId)} strain photo` : "Resulting batch photo"} />
     </>;
   }
   return <><PageTitle title="Breeding Projects" subtitle="Document parent plants, project milestones and resulting seed batches." actions={<Button onClick={() => open({ kind: "project" })}><Plus size={18} /> Add project</Button>} />

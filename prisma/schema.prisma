@@ -23,6 +23,7 @@ model Strain {
   demo        Boolean @default(false)
   plants      Plant[]
   batches     Batch[]
+  projects    Project[]
   photos      Photo[]
   node        GeneticNode?
 }
@@ -161,6 +162,8 @@ model Project {
   id          String @id @default(uuid())
   name        String
   description String @default("")
+  strainId    String?
+  strain      Strain? @relation(fields: [strainId], references: [id], onDelete: SetNull)
   motherId    String?
   fatherId    String?
   motherName  String @default("")
@@ -188,6 +191,7 @@ model Project {
   connected   ProjectLink[] @relation("ToProject")
   @@index([motherProjectId])
   @@index([fatherProjectId])
+  @@index([strainId])
 }
 
 model Milestone {

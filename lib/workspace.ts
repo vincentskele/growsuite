@@ -18,8 +18,8 @@ export async function initialize() {
   }
 }
 
-export async function loadWorkspace() {
-  await initialize();
+export async function loadWorkspace(readOnly = false) {
+  if (!readOnly) await initialize();
   const [workspace, strains, plants, batches, spaces, assignments, journal, journalPlants, projects, projectLinks, projectNodes, milestones, nodes, ancestry, photos, transactions, reminders] = await db.$transaction([
     db.workspace.findUniqueOrThrow({ where: { id: "local" } }), db.strain.findMany({ orderBy: { name: "asc" } }),
     db.plant.findMany({ orderBy: [{ demo: "asc" }, { code: "asc" }] }), db.batch.findMany({ orderBy: { acquired: "desc" } }),
@@ -43,8 +43,8 @@ export async function loadWorkspace() {
     else if (!existing.done && (existing.title !== desired.title || existing.date !== desired.date || existing.demo !== desired.demo)) changes.push(db.reminder.update({ where: { id: existing.id }, data: desired }));
   }
   for (const row of automatic) if (!row.done && !expected.has(germinationReminderPlantId(row.notes) || "")) changes.push(db.reminder.delete({ where: { id: row.id } }));
-  if (changes.length) await db.$transaction(changes);
-  const currentReminders = changes.length ? await db.reminder.findMany({ orderBy: { date: "asc" } }) : reminders;
+  if (!readOnly && changes.length) await db.$transaction(changes);
+  const currentReminders = !readOnly && changes.length ? await db.reminder.findMany({ orderBy: { date: "asc" } }) : reminders;
   const repeatSettings = await db.$queryRaw<{ id: string; repeatDays: number; repeatCount: number }[]>`SELECT "id", "repeatDays", "repeatCount" FROM "Reminder"`;
   const repeatsById = new Map(repeatSettings.map(row => [row.id, row]));
   const [sortRows, positions] = await Promise.all([
@@ -94,8 +94,8 @@ async function snapshot(tx: Tx, includeImages: boolean) {
   }))) as Dump;
 }
 
-export async function exportWorkspace(includeImages: boolean) {
-  await initialize();
+export async function exportWorkspace(includeImages: boolean, readOnly = false) {
+  if (!readOnly) await initialize();
   return { format: includeImages ? "growsuite-backup" : "growsuite-export", version: 1, tables: await db.$transaction(tx => snapshot(tx, includeImages), { timeout: 30000 }) };
 }
 
@@ -156,6 +156,12 @@ async function replaceRows(tx: Tx, dump: Dump) {
   for (const row of dump.project) {
     await tx.project.update({ where: { id: String(row.id) }, data: { motherId: row.motherId as string | null, fatherId: row.fatherId as string | null, motherProjectId: typeof row.motherProjectId === "string" ? row.motherProjectId : null, fatherProjectId: typeof row.fatherProjectId === "string" ? row.fatherProjectId : null } });
   }
+  // Older backups have no project-to-strain link. Recover unambiguous name matches.
+  for (const row of dump.project.filter(row => !Object.hasOwn(row, "strainId"))) {
+    const name = String(row.name).trim().toLocaleLowerCase();
+    const matches = dump.strain.filter(strain => String(strain.name).trim().toLocaleLowerCase() === name);
+    if (matches.length === 1) await tx.project.update({ where: { id: String(row.id) }, data: { strainId: String(matches[0].id) } });
+  }
 }
 
 export async function restoreWorkspace(value: unknown) {
@@ -167,7 +173,7 @@ export async function removeDemo() {
   await db.$transaction(async tx => {
     const dump = await snapshot(tx, true);
     const references: Partial<Record<Table, Record<string, Table>>> = {
-      project: { motherId: "plant", fatherId: "plant", motherProjectId: "project", fatherProjectId: "project" }, batch: { strainId: "strain", projectId: "project" },
+      project: { strainId: "strain", motherId: "plant", fatherId: "plant", motherProjectId: "project", fatherProjectId: "project" }, batch: { strainId: "strain", projectId: "project" },
       plant: { strainId: "strain", batchId: "batch" }, assignment: { plantId: "plant", spaceId: "space" },
       journal: { spaceId: "space" }, journalPlant: { journalId: "journal", plantId: "plant" },
       inventory: { batchId: "batch", plantId: "plant" }, geneticNode: { strainId: "strain", plantId: "plant", batchId: "batch" },

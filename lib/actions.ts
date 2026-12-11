@@ -260,7 +260,11 @@ export async function mutate(action: string, input: Input, photos: Prisma.PhotoC
         const motherId = absent(string("motherId")), fatherId = absent(string("fatherId"));
         const motherProjectId = motherId ? null : absent(string("motherProjectId")) || await resolveNamedProject(tx, string("motherName"), id);
         const fatherProjectId = fatherId ? null : absent(string("fatherProjectId")) || await resolveNamedProject(tx, string("fatherName"), id);
-        const data = { name: required("name", "a project name"), description: string("description"), motherId, fatherId, motherProjectId, fatherProjectId, motherName: motherId || motherProjectId ? "" : string("motherName"), fatherName: fatherId || fatherProjectId ? "" : string("fatherName"),
+        const name = required("name", "a project name");
+        const matchingStrains = id || string("strainId") ? [] : (await tx.strain.findMany({ select: { id: true, name: true } }))
+          .filter(strain => strain.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+        const strainId = absent(string("strainId")) || (matchingStrains.length === 1 ? matchingStrains[0].id : null);
+        const data = { name, strainId, description: string("description"), motherId, fatherId, motherProjectId, fatherProjectId, motherName: motherId || motherProjectId ? "" : string("motherName"), fatherName: fatherId || fatherProjectId ? "" : string("fatherName"),
           generation: string("generation"), started: date("started"), crossed: date("crossed"), completed: date("completed"), status: string("status") || "Planned", notes: string("notes"), demo: false };
         const linkedNodes = list("nodeIds").map(nodeId => ({ nodeId }));
         const links = list("relatedIds").filter(toId => toId !== id).map(toId => ({ toId }));

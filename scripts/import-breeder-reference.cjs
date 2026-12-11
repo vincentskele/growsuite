@@ -1,6 +1,7 @@
 const { PrismaClient } = require("@prisma/client");
 const reference = require("../lib/breeder-reference.json");
 const lineage = require("../lib/breeder-lineage.json");
+const additionalLineage = require("../lib/additional-lineage.json");
 
 const db = new PrismaClient();
 
@@ -79,8 +80,13 @@ async function main() {
   let parentsCreated = 0;
   let linksCreated = 0;
   let linksSkipped = 0;
-  for (const entry of lineage.entries) {
+  for (const entry of [...lineage.entries, ...additionalLineage.entries]) {
     const child = await ensureStrain(entry.name, {});
+    if (entry.confidence && !child.description.includes(`Lineage note: ${entry.confidence}`)) {
+      const description = [child.description, `Lineage note: ${entry.confidence}.`, `Lineage evidence: ${entry.source}`].filter(Boolean).join("\n");
+      await db.strain.update({ where: { id: child.id }, data: { description } });
+      child.description = description;
+    }
     for (const [role, name] of [["Maternal", entry.maternal], ["Paternal", entry.paternal]]) {
       const key = `${child.node.id}:${role}`;
       if (occupied.has(key)) { linksSkipped++; continue; }
