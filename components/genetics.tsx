@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Camera, ChevronDown, ChevronUp, Dna, Download, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, Camera, ChevronDown, ChevronUp, Dna, Download, Pencil, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ReactFlow, { Background, Controls, Handle, Position, type Edge, type Node, type NodeProps, type ReactFlowInstance } from "reactflow";
 import type { WorkspaceData } from "@/lib/workspace";
@@ -13,6 +13,25 @@ type PedigreeRecord = NonNullable<ReturnType<typeof nodeRecord>>;
 type TreeNode = { label: string; subtitle: string; kind: string; record?: PedigreeRecord; projectId?: string; root?: boolean; expanded?: boolean; toggle?: () => void; editParents?: () => void };
 const WIDTH = 176;
 const HEIGHT = 75;
+const recordGroups = ["Growing now", "Seeds on hand", "Previously tracked", "Plants and seed batches", "Reference strains"];
+
+function searchText(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function rankedRecords(data: WorkspaceData) {
+  const growing = new Set(data.plants.filter(plant => !plant.archived).map(plant => plant.strainId));
+  const stocked = new Set(data.batches.filter(batch => batch.quantity > 0).map(batch => batch.strainId));
+  const tracked = new Set([...data.plants.map(plant => plant.strainId), ...data.batches.map(batch => batch.strainId), ...data.photos.flatMap(photo => photo.strainId ? [photo.strainId] : [])]);
+  const inProjects = new Set(data.projectNodes.map(link => link.nodeId));
+  return data.nodes.flatMap(node => {
+    const record = nodeRecord(data, node.id);
+    if (!record) return [];
+    const rank = node.strainId ? growing.has(node.strainId) ? 0 : stocked.has(node.strainId) ? 1 : tracked.has(node.strainId) || inProjects.has(node.id) ? 2 : 4 : 3;
+    const strain = node.strainId ? data.strains.find(row => row.id === node.strainId) : null;
+    return [{ node, record, rank, search: searchText(`${record.label} ${record.sub} ${record.kind} ${strain?.breeder || ""}`) }];
+  }).sort((a, b) => a.rank - b.rank || a.record.label.localeCompare(b.record.label, undefined, { sensitivity: "base" }));
+}
 
 function PedigreeNode({ data }: NodeProps<TreeNode>) {
   const { go } = useWorkspace();
@@ -187,7 +206,18 @@ export function Pedigree({ root, project, onEditParents }: { root: string; proje
 
 export function Genetics({ strainsOnly = false }: { strainsOnly?: boolean }) {
   const { data, route, go, open, showPhotos } = useWorkspace();
-  const root = data.nodes.find(node => (strainsOnly ? node.strainId === route.id : node.id === route.id)) || data.nodes.find(node => node.strainId && data.ancestry.some(edge => edge.childId === node.id)) || data.nodes[0];
+  const [recordQuery, setRecordQuery] = useState("");
+  const records = useMemo(() => rankedRecords(data), [data]);
+  const query = searchText(recordQuery);
+  const compactQuery = query.replace(/ /g, "");
+  const matchingRecords = query ? records.filter(row => query.split(" ").every(part => row.search.includes(part)) || row.search.replace(/ /g, "").includes(compactQuery)).sort((a, b) => {
+    const matchRank = (name: string) => {
+      const compact = searchText(name).replace(/ /g, "");
+      return compact === compactQuery ? 0 : compact.startsWith(compactQuery) ? 1 : compact.includes(compactQuery) ? 2 : 3;
+    };
+    return matchRank(a.record.label) - matchRank(b.record.label) || a.rank - b.rank || a.record.label.localeCompare(b.record.label);
+  }) : records;
+  const root = data.nodes.find(node => (strainsOnly ? node.strainId === route.id : node.id === route.id)) || records[0]?.node;
   const record = root && nodeRecord(data, root.id);
   const strainId = strainsOnly ? route.id : route.id && root?.strainId;
   const strain = data.strains.find(row => row.id === strainId);
@@ -207,8 +237,13 @@ export function Genetics({ strainsOnly = false }: { strainsOnly?: boolean }) {
       <Facts wide={["Description"]} values={[["Breeder", strain.breeder], ["Generation", strain.generation], ["Estimated harvest", (() => { const cycle = strainHarvestCycle(strain, parentStrainsForStrain(data, strain.id)); return `${cycle.min}–${cycle.max} days from sprout · ${cycle.source}`; })()], ["Description", <span key="description" style={{ whiteSpace: "pre-line" }}>{strainDescription}</span>], ["Source", source ? <a key="source" href={source} target="_blank" rel="noopener noreferrer">View source</a> : ""]]} />
     </section>}
     {!root || !record ? <Empty text="Add a strain to start documenting lineage." action="Add strain" onClick={() => open({ kind: "strain" })} /> : <>
-      <div className="filter-bar"><Dna size={19} /><select aria-label="Genetic record" value={root.id} onChange={event => go("genetics", event.target.value)}>
-        {data.nodes.map(node => { const row = nodeRecord(data, node.id); return row ? <option key={node.id} value={node.id}>{row.label} · {row.kind}{row.sub ? " · " + row.sub : ""}</option> : null; })}
+      <div className="filter-bar genetic-filter"><label className="filter-search"><Search size={17} /><input type="search" aria-label="Search genetic records" placeholder="Search strains and records" value={recordQuery} onChange={event => setRecordQuery(event.target.value)} /></label>
+      <select className="genetic-record-select" aria-label="Genetic record" value={query ? "" : root.id} disabled={!matchingRecords.length} onChange={event => { setRecordQuery(""); go("genetics", event.target.value); }}>
+        {query && <option value="" disabled>{matchingRecords.length ? `${matchingRecords.length} matching records` : "No matching records"}</option>}
+        {recordGroups.map((group, rank) => {
+          const options = matchingRecords.filter(row => row.rank === rank);
+          return options.length ? <optgroup key={group} label={group}>{options.map(({ node, record }) => <option key={node.id} value={node.id}>{record.label} · {record.kind}{record.sub ? " · " + record.sub : ""}</option>)}</optgroup> : null;
+        })}
       </select>
       <Button variant="secondary" onClick={() => blocked ? go("projects", blocked) : open({ kind: "ancestry", defaults: { childId: root.id, motherId: parents.find(edge => edge.role === "Maternal")?.parentId, fatherId: parents.find(edge => edge.role === "Paternal")?.parentId } })}><Pencil size={15} /> {blocked ? "Edit breeding project" : "Edit ancestry"}</Button>
       </div>

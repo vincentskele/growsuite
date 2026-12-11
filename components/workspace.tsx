@@ -88,7 +88,6 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [notifications, setNotifications] = useState(false);
-  const [duePopup, setDuePopup] = useState(false);
   const [reminderError, setReminderError] = useState("");
   const [rescheduling, setRescheduling] = useState<string | null>(null);
   const [checkAgainDate, setCheckAgainDate] = useState("");
@@ -115,17 +114,6 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
   const dueReminders = data.reminders.filter(row => !row.done && (row.date.includes("T") ? row.date <= now : row.date <= today));
   const dueIds = dueReminders.map(row => row.id).join(",");
   useEffect(() => {
-    if (!dueIds || form || viewer || search || notifications) return;
-    const key = `growsuite:reminder-popup:${today}`;
-    const seen = new Set(JSON.parse(localStorage.getItem(key) || "[]") as string[]);
-    const fresh = dueIds.split(",").filter(id => !seen.has(id));
-    if (fresh.length) {
-      localStorage.setItem(key, JSON.stringify([...seen, ...fresh]));
-      setDuePopup(true);
-      setNotifications(true);
-    }
-  }, [dueIds, today, form, viewer, search, notifications]);
-  useEffect(() => {
     if (notificationPermission !== "granted" || !dueIds) return;
     const key = `growsuite:system-notification:${today}`;
     const seen = new Set(JSON.parse(localStorage.getItem(key) || "[]") as string[]);
@@ -135,7 +123,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
     for (const row of fresh) {
       try {
         const notice = new Notification(row.title, { body: row.notes || `Due ${reminderDateLabel(row.date)}`, tag: `growsuite-${row.id}` });
-        notice.onclick = () => { window.focus(); setDuePopup(false); setNotifications(true); notice.close(); };
+        notice.onclick = () => { window.focus(); setNotifications(true); notice.close(); };
       } catch { /* The in-app reminder remains available if this browser cannot show system notifications. */ }
     }
   }, [dueIds, today, notificationPermission]);
@@ -163,12 +151,10 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
   const Page = pages[route.view];
   const pending = data.reminders.filter(row => !row.done);
   const openReminders = () => {
-    localStorage.setItem(`growsuite:reminder-popup:${today}`, JSON.stringify(dueReminders.map(row => row.id)));
-    setDuePopup(false);
     setReminderError("");
     setNotifications(true);
   };
-  const closeReminders = () => { setNotifications(false); setDuePopup(false); setReminderError(""); setRescheduling(null); };
+  const closeReminders = () => { setNotifications(false); setReminderError(""); setRescheduling(null); };
   const logWatering = (plantId: string) => { closeReminders(); open({ kind: "journal", defaults: { category: "Watering", plantIds: [plantId] } }); };
   async function checkLater(id: string) {
     setReminderError("");
@@ -193,7 +179,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
   return <WorkspaceContext.Provider value={{ data, today, route, go, open, mutate, showPhotos }}>
     <div className="app-shell" data-theme={data.workspace.theme}>
       {sidebar && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebar(false)} />}
-      <aside className={`sidebar ${sidebar ? "sidebar-open" : ""}`}>
+      <aside id="workspace-navigation" className={`sidebar ${sidebar ? "sidebar-open" : ""}`}>
         <a className="brand" href={urlFor("overview")} onClick={event => { event.preventDefault(); go("overview"); }}>
           <span className="brand-icon"><Sprout size={23} strokeWidth={1.8} /></span><span><strong>GrowSuite</strong><small>CULTIVATION WORKSPACE</small></span>
         </a>
@@ -209,7 +195,7 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
       </aside>
       <div className="main-shell">
         <header className="topbar">
-          <div className="topbar-left"><Button size="icon" variant="ghost" className="mobile-menu" aria-label="Open navigation" onClick={() => setSidebar(true)}><Menu size={22} /></Button><span className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><strong>{titles[route.view]}</strong></span></div>
+          <div className="topbar-left"><Button size="icon" variant="ghost" className="mobile-menu" aria-label="Open navigation" aria-expanded={sidebar} aria-controls="workspace-navigation" onClick={() => setSidebar(true)}><Menu size={22} /></Button><span className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><strong>{titles[route.view]}</strong></span></div>
           <div className="topbar-right">
             <button className="global-search" aria-label="Search workspace" onClick={() => { setQuery(""); setSearch(true); }}><Search size={17} /><span>Search workspace</span><kbd>Ctrl K</kbd></button>
             <span className="topbar-divider" />
@@ -225,9 +211,9 @@ export function Workspace({ initial, initialRoute, initialDate }: { initial: Wor
         <label className="filter-search"><Search size={18} /><input autoFocus aria-label="Search workspace records" placeholder="Search plants, strains, projects…" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <div className="search-results">{results.map(({ id, title, detail, target, icon: Icon }) => <button className="simple-row" key={target + id} onClick={() => go(target, id)}><Icon size={18} /><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={15} /></button>)}{!results.length && <p className="muted">No matching records.</p>}</div>
       </div></Dialog>}
-      {notifications && <Dialog title={duePopup ? "Reminders due" : "Reminders"} close={closeReminders}><div className="search-dialog">
-        {(duePopup ? dueReminders : pending).map(row => <div className="reminder-dialog-row" key={row.id}><button className="simple-row" onClick={() => { closeReminders(); open({ kind: "reminder", id: row.id }); }}><CalendarDays size={18} /><span><strong>{row.title}</strong><small>{reminderDateLabel(row.date)}{row.notes ? " · " + row.notes : ""}{row.repeatCount > 0 ? ` · Every ${row.repeatDays} ${row.repeatDays === 1 ? "day" : "days"} · ${row.repeatCount} ${row.repeatCount === 1 ? "repeat" : "repeats"} left` : ""}</small></span><ChevronRight size={15} /></button>{row.kind === "Watering" && row.plantId ? <div className="watering-checkin-actions"><Button size="small" onClick={() => logWatering(row.plantId!)}><Droplets size={15} /> Watered</Button><Button size="small" variant="secondary" onClick={() => { setRescheduling(row.id); setCheckAgainDate(shiftDate(today, 1)); }}>Check later</Button></div> : <Button size="small" variant="secondary" aria-label={`Complete ${row.title}`} onClick={() => { setReminderError(""); void mutate("toggleReminder", { id: row.id, done: true }).catch(error => setReminderError(error.message)); }}><Check size={15} /> Done</Button>}{rescheduling === row.id && <div className="check-again"><label>Check again on <input type="date" min={shiftDate(today, 1)} value={checkAgainDate} onChange={event => setCheckAgainDate(event.target.value)} /></label><Button size="small" onClick={() => { void checkLater(row.id); }}>Save date</Button><Button size="small" variant="secondary" onClick={() => setRescheduling(null)}>Cancel</Button></div>}</div>)}
-        {!(duePopup ? dueReminders : pending).length && <p className="muted">No pending reminders.</p>}
+      {notifications && <Dialog title="Reminders" close={closeReminders}><div className="search-dialog">
+        {pending.map(row => <div className="reminder-dialog-row" key={row.id}><button className="simple-row" onClick={() => { closeReminders(); open({ kind: "reminder", id: row.id }); }}><CalendarDays size={18} /><span><strong>{row.title}</strong><small>{reminderDateLabel(row.date)}{row.notes ? " · " + row.notes : ""}{row.repeatCount > 0 ? ` · Every ${row.repeatDays} ${row.repeatDays === 1 ? "day" : "days"} · ${row.repeatCount} ${row.repeatCount === 1 ? "repeat" : "repeats"} left` : ""}</small></span><ChevronRight size={15} /></button>{row.kind === "Watering" && row.plantId ? <div className="watering-checkin-actions"><Button size="small" onClick={() => logWatering(row.plantId!)}><Droplets size={15} /> Watered</Button><Button size="small" variant="secondary" onClick={() => { setRescheduling(row.id); setCheckAgainDate(shiftDate(today, 1)); }}>Check later</Button></div> : <Button size="small" variant="secondary" aria-label={`Complete ${row.title}`} onClick={() => { setReminderError(""); void mutate("toggleReminder", { id: row.id, done: true }).catch(error => setReminderError(error.message)); }}><Check size={15} /> Done</Button>}{rescheduling === row.id && <div className="check-again"><label>Check again on <input type="date" min={shiftDate(today, 1)} value={checkAgainDate} onChange={event => setCheckAgainDate(event.target.value)} /></label><Button size="small" onClick={() => { void checkLater(row.id); }}>Save date</Button><Button size="small" variant="secondary" onClick={() => setRescheduling(null)}>Cancel</Button></div>}</div>)}
+        {!pending.length && <p className="muted">No pending reminders.</p>}
         {reminderError && <p className="form-error" role="alert">{reminderError}</p>}
         {notificationPermission === "default" && <div className="reminder-permission"><p>Get system pop-ups for due reminders while GrowSuite is open.</p><Button size="small" variant="secondary" onClick={() => { void enableSystemNotifications(); }}><Bell size={15} /> Enable notifications</Button></div>}
         {notificationPermission === "denied" && <p className="muted reminder-permission">System notifications are blocked in your browser settings.</p>}
